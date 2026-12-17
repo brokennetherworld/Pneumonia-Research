@@ -1,0 +1,149 @@
+from collections import Counter
+import os
+import sys
+import kagglehub
+import matplotlib.pyplot as plt
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader, Subset
+from torchvision import datasets, models, transforms
+from sklearn.metrics import ConfusionMatrixDisplay, classification_report, confusion_matrix, roc_auc_score
+import pandas as pd
+
+FAST_TEST = True
+
+path = kagglehub.dataset_download("paultimothymooney/chest-xray-pneumonia")
+data_dir = next(
+    (r for r, d, _ in os.walk(path) if {"train", "val", "test"}.issubset(set(d))),
+    None,
+)
+if data_dir is None:
+    raise FileNotFoundError(f"Could not find 'train', 'val', and 'test' folders under {path}")
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print("Device:", device)
+if device.type == "cpu":
+    torch.set_num_threads(min(4, os.cpu_count() or 2))
+
+img_size = 160 if FAST_TEST else 224
+train_tfm = transforms.Compose([
+    transforms.Resize((img_size, img_size)),
+    transforms.RandomRotation(degrees=10),
+    transforms.ToTensor(),
+    transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+])
+
+eval_tfm = transforms.Compose([
+    transforms.Resize((img_size, img_size)),
+    transforms.ToTensor(),
+    transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+])
+
+train_ds = datasets.ImageFolder(os.path.join(data_dir, "train"), train_tfm)
+val_ds = datasets.ImageFolder(os.path.join(data_dir, "val"), eval_tfm)
+test_ds = datasets.ImageFolder(os.path.join(data_dir, "test"), eval_tfm)
+print("Class mapping:", test_ds.class_to_idx)
+
+if FAST_TEST:
+    g = torch.Generator().manual_seed(42)
+    train_idx = torch.randperm(len(train_ds), generator=g)[: min(400, len(train_ds))].tolist()
+    test_idx = torch.randperm(len(test_ds), generator=g)[: min(150, len(test_ds))].tolist()
+    train_ds = Subset(train_ds, train_idx)
+    test_ds = Subset(test_ds, test_idx)
+
+train_targets = (
+    [train_ds.dataset.targets[i] for i in train_ds.indices]
+    if isinstance(train_ds, Subset)
+    else train_ds.targets
+)
+counts = Counter(train_targets)
+num_classes = 2
+total = max(1, sum(counts.values()))
+class_weights = torch.tensor(
+    [total / (num_classes * max(1, counts[c])) for c in range(num_classes)],
+    dtype=torch.float32,
+    device=device,
+)
+
+num_workers = 0 if device.type == "cpu" else min(4, os.cpu_count() or 2)
+pin = device.type == "cuda"
+train_loader = DataLoader(train_ds, batch_size=64, shuffle=True, num_workers=num_workers, pin_memory=pin)
+val_loader = DataLoader(val_ds, batch_size=64, shuffle=False, num_workers=num_workers, pin_memory=pin)
+test_loader = DataLoader(test_ds, batch_size=64, num_workers=num_workers, pin_memory=pin)
+
+model = models.densenet121(weights=models.DenseNet121_Weights.DEFAULT)
+for p in model.features.parameters():
+    p.requires_grad = False
+model.classifier = nn.Linear(model.classifier.in_features, 2)
+model = model.to(device)
+
+loss_fn = nn.CrossEntropyLoss(weight=class_weights)
+opt = torch.optim.Adam(model.classifier.parameters(), lr=1e-4)
+scaler = torch.amp.GradScaler("cuda", enabled=(device.type == "cuda"))
+
+epochs = 5 if FAST_TEST else 5
+best_val_loss = float("inf")
+best_ckpt_path = "best_densenet121.pt"
+
+for epoch in range(epochs):
+    model.train()
+    for x, y in train_loader:
+        x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+        opt.zero_grad()
+        with torch.amp.autocast(device.type, enabled=(device.type == "cuda")):
+            loss = loss_fn(model(x), y)
+        scaler.scale(loss).backward()
+        scaler.step(opt)
+        scaler.update()
+
+    model.eval()
+    val_loss = 0.0
+    with torch.no_grad():
+        for x, y in val_loader:
+            x, y = x.to(device, non_blocking=True), y.to(device, non_blocking=True)
+            with torch.amp.autocast(device.type, enabled=(device.type == "cuda")):
+                val_loss += loss_fn(model(x), y).item() * y.size(0)
+    val_loss /= max(1, len(val_ds))
+    print(f"Epoch {epoch + 1}/{epochs} complete | val_loss: {val_loss:.4f}")
+
+    if val_loss < best_val_loss:
+        best_val_loss = val_loss
+        torch.save(model.state_dict(), best_ckpt_path)
+
+if os.path.exists(best_ckpt_path):
+    model.load_state_dict(torch.load(best_ckpt_path, map_location=device))
+
+model.eval()
+y_true, y_pred, y_prob = [], [], []
+with torch.no_grad():
+    for x, y in test_loader:
+        x = x.to(device, non_blocking=True)
+        with torch.amp.autocast(device.type, enabled=(device.type == "cuda")):
+            out = model(x)
+        y_true.extend(y.numpy())
+        y_pred.extend(out.argmax(1).cpu().numpy())
+        y_prob.extend(torch.softmax(out.float(), 1)[:, 1].cpu().numpy())
+
+class_names = (
+    test_ds.dataset.classes
+    if isinstance(test_ds, Subset)
+    else test_ds.classes
+)
+print("=== Performance Metrics ===")
+print(classification_report(y_true, y_pred, target_names=class_names, digits=4))
+if len(set(y_true)) > 1:
+    print("ROC-AUC:", roc_auc_score(y_true, y_prob))
+else:
+    print("ROC-AUC: undefined (only one class present in test subset)")
+
+cm = confusion_matrix(y_true, y_pred)
+print("\nConfusion Matrix:\n", cm)
+if cm.shape == (2, 2):
+    tn, fp, fn, tp = cm.ravel()
+    print(f"\nTrue Negative (Normal) = {tn}\nFalse Positive (Type I Error) = {fp}\nFalse Negative (Type II Error) = {fn}\nTrue Positive (Pneumonia) = {tp}")
+
+disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=class_names)
+disp.plot(cmap="Blues", values_format="d")
+plt.title("Chest X-Ray Test Confusion Matrix")
+plt.tight_layout()
+plt.show()
