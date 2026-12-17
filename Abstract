@@ -1,0 +1,70 @@
+Intro to AI — Chest X-Ray Pneumonia Project Notes
+Author: Rose Rivera
+Instructor: Hu Geng
+Course: Intro to AI
+
+
+1. Introduction
+1.1 Background + Motivation
+Pneumonia is an illness that I wanted to understand scientifically and programmatically through AI and research. A project by means of scaling the earth. It makes sense in this day and age that the problem is that we continue to experience its numbers and statistics in our world medically. Continuous research is continuously evolving, which will always provide solutions even manually and with convolutional AI. Pneumonia is worth the research and with evolving technology the prognosis can look better.
+
+Approaching with greater scientific optimism and technology in AI is ethically appealing. This is a great effort in the contribution of AI to medical technology; knowing how pneumonia can be found in lung X-rays with AI technology.
+1.2 Problem Statement
+The process of manually diagnosing pneumonia can take time and one may not notice early signs of pneumonia. Medical technicians within the medical field who tend to surgery and examinations need to be further careful to even improve the recovery rate of pneumonia.
+
+The inputs are medical data from Kaggle: "paultimothymooney/chest-xray-pneumonia".
+1.3 Objectives + Success Criteria
+Evaluation Metrics: Recall, Precision, Support
+Data Normalization: We normalize the data by allowing the model to understand the data, tune the understanding of the data, and verify the conclusion of the data.
+
+
+2. Background + Related Work
+Dataset Description
+The dataset consists of a hierarchy from the subfolders of pneumonia and normal. The dataset will then be evaluated with a confusion matrix, which shows the output and the predicted vs. actual values. The model can be trained on the pneumonia dataset and then tested on the test set to see how well the model can catch pneumonia for accuracy and reliability.
+Modeling & Evaluation Approach
+The steps needed to accomplish the task: understand the data, know the dimensions and normalization, and build a classification model. I need to understand the output and justify the input that is to be classified in the form of a confusion matrix.
+
+The data needs to be downloaded and the model has to be loaded through a CNN to be trained. The process involves preprocessing the data and passing it through a CNN (DenseNet121). The model is trained to classify the data as a multidimensional matrix, transformed, normalized, and evaluated.
+
+The data is evaluated and then visualized.
+The ROC-AUC score = augmentation evaluation.
+
+
+3. Implementation Details
+The workflow was written in natural text pseudocode. I will document the pseudocode in comments in my Python code.
+
+Language: Python
+Libraries:
+kagglehub (dataset)
+matplotlib.pyplot as plt
+torch
+torch.nn as nn
+torch.utils.data (DataLoader)
+torchvision (datasets, models, transforms)
+sklearn.metrics (confusion_matrix, classification_report, roc_auc_score)
+pandas
+
+
+4. Workflow & Results
+Workflow Steps
+Download the dataset
+Set device and transforms
+Build data loaders
+Load and configure model
+Train classifier head
+Evaluate on test set
+Implementing a confusion matrix
+5. Results & Model Comparison
+Between the evaluated architectures, DenseNet121 stood out for stronger overall performance and efficiency. On pneumonia detection, DenseNet121 achieved 89.58% recall (sensitivity) compared to 70% recall for the comparison model, making it noticeably stronger at catching positive pneumonia cases. In the comparison model, 37 of 54 normal scans were misclassified; even with normal-scan misclassification trade-offs, DenseNet121 performed better overall due to its higher sensitivity and recall on pneumonia scans..
+
+
+6. Discussion, Challenges & Considerations
+6.1 Results & Tuning
+The results were produced by the set of steps required to accomplish the metrics output. The accuracy was tuned by applying emphasis to the data output and then reconfigured and trained for a more optimized output.
+6.2 Hardware & Compute Challenges
+The challenges included working with the hardware, choosing the proper CPU for running the data processing.
+6.3 Accessibility & Environmental Cost
+Accessibility is important to consider when factoring in the environmental cost vs. the priority of its utility.
+
+
+
