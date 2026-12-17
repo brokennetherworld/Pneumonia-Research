@@ -1,0 +1,15 @@
+import os
+import kagglehub
+
+# Download the chest X-ray dataset from Kaggle
+print("Downloading dataset...")
+dataset_path = kagglehub.dataset_download("paultimothymooney/chest-xray-pneumonia")
+print("Dataset downloaded to:", dataset_path)
+
+# List the directory structure to verify
+for root, dirs, files in os.walk(dataset_path):
+    # Limit depth for readability
+    level = root.replace(dataset_path, '').count(os.sep)
+    if level < 2:
+        indent = ' ' * 4 * level
+        print(f"{indent}{os.path.basename(root)}/")
